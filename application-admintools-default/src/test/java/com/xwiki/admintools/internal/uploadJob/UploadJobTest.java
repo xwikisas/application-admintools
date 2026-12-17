@@ -40,7 +40,6 @@ import org.xwiki.test.junit5.mockito.ComponentTest;
 import org.xwiki.test.junit5.mockito.InjectMockComponents;
 import org.xwiki.test.junit5.mockito.MockComponent;
 
-import com.xpn.xwiki.XWikiException;
 import com.xwiki.admintools.jobs.PackageUploadJobRequest;
 import com.xwiki.admintools.jobs.PackageUploadJobStatus;
 import com.xwiki.admintools.uploadPackageJob.UploadPackageJobResource;
@@ -119,7 +118,7 @@ class UploadJobTest
     }
 
     @BeforeEach
-    void beforeEach() throws XWikiException
+    void beforeEach() throws Exception
     {
         when(this.fileProcessor.getArchiveInputStream(null)).thenReturn(this.inputStream);
         when(this.fileProcessor.maybeBackupFile(eq("resource_file.txt"), any(PackageUploadJobStatus.class))).thenReturn(
@@ -154,7 +153,7 @@ class UploadJobTest
     }
 
     @Test
-    void runInternalFailToDeleteTarget()
+    void runInternalFailToDeleteTarget() throws IOException
     {
         when(this.fileProcessor.maybeBackupFile(eq(this.testFile2.getName()), any(PackageUploadJobStatus.class))).thenThrow(
             new RuntimeException("error"));

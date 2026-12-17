@@ -49,6 +49,7 @@ import com.xpn.xwiki.web.XWikiRequest;
 import com.xwiki.admintools.internal.files.ImportantFilesManager;
 import com.xwiki.admintools.internal.health.cache.data.CacheDataFlusher;
 import com.xwiki.admintools.internal.uploadJob.UploadJob;
+import com.xwiki.admintools.internal.uploadJob.UploadJobFileProcessor;
 import com.xwiki.admintools.jobs.JobResult;
 import com.xwiki.admintools.jobs.JobResultLevel;
 import com.xwiki.admintools.jobs.PackageUploadJobRequest;
@@ -88,6 +89,9 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
 
     @Inject
     private CSRFToken csrfToken;
+
+    @Inject
+    private UploadJobFileProcessor uploadJobFileProcessor;
 
     @Override
     public Response getFile(String hint)
@@ -142,9 +146,7 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
     public Response flushCache()
     {
         try {
-            checkFormToken();
-            this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
-            this.contextualAuthorizationManager.checkAccess(Right.PROGRAM);
+            checkAuthorization();
             XWikiContext xwikiContext = xcontextProvider.get();
             XWiki xwiki = xwikiContext.getWiki();
             xwiki.flushCache(xwikiContext);
@@ -166,9 +168,7 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
     public Response flushJMXCache()
     {
         try {
-            checkFormToken();
-            this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
-            this.contextualAuthorizationManager.checkAccess(Right.PROGRAM);
+            checkAuthorization();
             boolean success = cacheDataFlusher.clearAllCache();
             return Response.ok(success).type(MediaType.APPLICATION_JSON_TYPE).build();
         } catch (SecurityException e) {
@@ -187,9 +187,7 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
     public Response flushJMXEntryCache(String entryName)
     {
         try {
-            checkFormToken();
-            this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
-            this.contextualAuthorizationManager.checkAccess(Right.PROGRAM);
+            checkAuthorization();
             boolean found = cacheDataFlusher.clearCache(entryName);
             if (found) {
                 return Response.ok().build();
@@ -214,8 +212,10 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
     public Response uploadPackageArchive(String attachReference, String startTime)
     {
         try {
-            checkFormToken();
-            this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+            checkAuthorization();
+            if (!isPackagesStoreAttachment(attachReference)) {
+                return Response.status(Response.Status.BAD_REQUEST).build();
+            }
 
             List<String> jobId = List.of("adminTools", "upload", attachReference, startTime);
             Job job = this.jobExecutor.getJob(jobId);
@@ -242,11 +242,25 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
         }
     }
 
-    private void checkFormToken()
+    private void checkAuthorization() throws AccessDeniedException
     {
         String formToken = this.xcontextProvider.get().getRequest().getHeader(FORM_TOKEN_HEADER);
         if (!this.csrfToken.isTokenValid(formToken)) {
             throw new SecurityException(MISSING_FORM_TOKEN);
+        }
+        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        this.contextualAuthorizationManager.checkAccess(Right.PROGRAM);
+    }
+
+    private boolean isPackagesStoreAttachment(String attachReference)
+    {
+        try {
+            this.uploadJobFileProcessor.resolvePackageReference(attachReference);
+            return true;
+        } catch (IllegalArgumentException e) {
+            this.logger.warn("Failed to begin the package upload. Root cause: [{}]",
+                ExceptionUtils.getRootCauseMessage(e));
+            return false;
         }
     }
 }

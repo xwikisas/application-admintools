@@ -57,6 +57,7 @@ import com.xwiki.admintools.internal.files.ImportantFilesManager;
 import com.xwiki.admintools.internal.files.resources.logs.LogsDataResource;
 import com.xwiki.admintools.internal.health.cache.data.CacheDataFlusher;
 import com.xwiki.admintools.internal.uploadJob.UploadJob;
+import com.xwiki.admintools.internal.uploadJob.UploadJobFileProcessor;
 import com.xwiki.admintools.jobs.JobResult;
 import com.xwiki.admintools.jobs.PackageUploadJobRequest;
 import com.xwiki.admintools.jobs.PackageUploadJobStatus;
@@ -109,6 +110,9 @@ class DefaultAdminToolsResourceTest
 
     @MockComponent
     private CSRFToken csrfToken;
+
+    @MockComponent
+    private UploadJobFileProcessor uploadJobFileProcessor;
 
     @Mock
     private DocumentReference user;
@@ -298,6 +302,19 @@ class DefaultAdminToolsResourceTest
     }
 
     @Test
+    void uploadPackageArchiveNoProgrammingRights() throws Exception
+    {
+        doThrow(new AccessDeniedException(Right.PROGRAM, user, null)).when(contextualAuthorizationManager)
+            .checkAccess(Right.PROGRAM);
+        WebApplicationException exception = assertThrows(WebApplicationException.class, () -> {
+            this.defaultAdminToolsResource.uploadPackageArchive("attachReference", "startTime");
+        });
+        assertEquals(401, exception.getResponse().getStatus());
+        assertEquals("Failed to begin the package upload due to insufficient rights.", logCapture.getMessage(0));
+        verify(jobExecutor, never()).execute(any(), any());
+    }
+
+    @Test
     void flushEndpointsInvalidFormToken() throws Exception
     {
         when(csrfToken.isTokenValid("formToken")).thenReturn(false);
@@ -318,6 +335,19 @@ class DefaultAdminToolsResourceTest
         verify(cacheDataFlusher, never()).clearAllCache();
         verify(cacheDataFlusher, never()).clearCache(any());
         verify(contextualAuthorizationManager, never()).checkAccess(any());
+    }
+
+    @Test
+    void uploadPackageArchiveNotFromPackagesStore() throws Exception
+    {
+        when(uploadJobFileProcessor.resolvePackageReference("xwiki:Sandbox.WebHome@package.zip")).thenThrow(
+            new IllegalArgumentException("The package must be an attachment of [xwiki:AdminTools.Code.PackagesStore]."));
+        assertEquals(400,
+            defaultAdminToolsResource.uploadPackageArchive("xwiki:Sandbox.WebHome@package.zip", "startTime")
+                .getStatus());
+        assertEquals("Failed to begin the package upload. Root cause: [IllegalArgumentException: The package must be "
+            + "an attachment of [xwiki:AdminTools.Code.PackagesStore].]", logCapture.getMessage(0));
+        verify(jobExecutor, never()).execute(any(), any());
     }
 
     @Test

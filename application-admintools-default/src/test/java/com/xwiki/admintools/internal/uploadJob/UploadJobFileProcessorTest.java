@@ -26,7 +26,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -63,6 +65,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -98,8 +103,8 @@ class UploadJobFileProcessorTest
     @Mock
     private XWikiAttachment wikiAttachment;
 
-    @Mock
-    private DocumentReference documentReference;
+    private final DocumentReference packagesStoreReference =
+        new DocumentReference("xwiki", List.of("AdminTools", "Code"), "PackagesStore");
 
     @XWikiTempDir
     private File tmpDir;
@@ -243,12 +248,137 @@ class UploadJobFileProcessorTest
         when(wikiContext.getWiki()).thenReturn(wiki);
         String fileRef = "fileRef";
         when(attachmentReferenceResolver.resolve(fileRef)).thenReturn(attachmentReference);
-        when(attachmentReference.getDocumentReference()).thenReturn(documentReference);
-        when(wiki.getDocument(documentReference, wikiContext)).thenReturn(wikiDocument);
+        when(attachmentReference.getDocumentReference()).thenReturn(packagesStoreReference);
+        when(wiki.getDocument(packagesStoreReference, wikiContext)).thenReturn(wikiDocument);
         when(wikiDocument.getAttachment(null)).thenReturn(wikiAttachment);
         when(wikiAttachment.getContentInputStream(wikiContext)).thenReturn(
             new ByteArrayInputStream(fileRef.getBytes()));
         assertEquals(fileRef, new String(fileProcessor.getArchiveInputStream(fileRef).readAllBytes()));
+    }
+
+    @Test
+    void getArchiveInputStreamMissingAttachment() throws XWikiException
+    {
+        when(wikiContextProvider.get()).thenReturn(wikiContext);
+        when(wikiContext.getWiki()).thenReturn(wiki);
+        when(attachmentReferenceResolver.resolve("fileRef")).thenReturn(attachmentReference);
+        when(attachmentReference.getDocumentReference()).thenReturn(packagesStoreReference);
+        when(wiki.getDocument(packagesStoreReference, wikiContext)).thenReturn(wikiDocument);
+
+        IllegalArgumentException exception =
+            assertThrows(IllegalArgumentException.class, () -> fileProcessor.getArchiveInputStream("fileRef"));
+        assertEquals("The package attachment does not exist.", exception.getMessage());
+    }
+
+    @Test
+    void getArchiveInputStreamOutsidePackagesStore() throws XWikiException
+    {
+        when(wikiContextProvider.get()).thenReturn(wikiContext);
+        when(wikiContext.getWiki()).thenReturn(wiki);
+        when(attachmentReferenceResolver.resolve("fileRef")).thenReturn(attachmentReference);
+        when(attachmentReference.getDocumentReference())
+            .thenReturn(new DocumentReference("xwiki", "Sandbox", "WebHome"));
+
+        IllegalArgumentException exception =
+            assertThrows(IllegalArgumentException.class, () -> fileProcessor.getArchiveInputStream("fileRef"));
+        assertEquals("The package must be an attachment of [xwiki:AdminTools.Code.PackagesStore].",
+            exception.getMessage());
+        verify(wiki, never()).getDocument(any(DocumentReference.class), any(XWikiContext.class));
+    }
+
+    @Test
+    void resolvePackageReference()
+    {
+        when(attachmentReferenceResolver.resolve("xwiki:AdminTools.Code.PackagesStore@package.zip"))
+            .thenReturn(new AttachmentReference("package.zip", packagesStoreReference));
+        assertEquals(new AttachmentReference("package.zip", packagesStoreReference),
+            fileProcessor.resolvePackageReference("xwiki:AdminTools.Code.PackagesStore@package.zip"));
+    }
+
+    @Test
+    void resolvePackageReferenceSubwiki()
+    {
+        // The store of the wiki the attachment belongs to is accepted, whatever the current wiki.
+        DocumentReference subwikiStore = new DocumentReference("subwiki", List.of("AdminTools", "Code"), "PackagesStore");
+        when(attachmentReferenceResolver.resolve("subwiki:AdminTools.Code.PackagesStore@package.zip"))
+            .thenReturn(new AttachmentReference("package.zip", subwikiStore));
+
+        assertEquals(new AttachmentReference("package.zip", subwikiStore),
+            fileProcessor.resolvePackageReference("subwiki:AdminTools.Code.PackagesStore@package.zip"));
+    }
+
+    @Test
+    void resolvePackageReferenceInvalid()
+    {
+        // Another page of the subwiki.
+        when(attachmentReferenceResolver.resolve("subwiki:Sandbox.WebHome@package.zip")).thenReturn(
+            new AttachmentReference("package.zip", new DocumentReference("subwiki", "Sandbox", "WebHome")));
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+            () -> fileProcessor.resolvePackageReference("subwiki:Sandbox.WebHome@package.zip"));
+        assertEquals("The package must be an attachment of [subwiki:AdminTools.Code.PackagesStore].",
+            exception.getMessage());
+
+        // Same page name in another space.
+        when(attachmentReferenceResolver.resolve("xwiki:Sandbox.PackagesStore@package.zip")).thenReturn(
+            new AttachmentReference("package.zip", new DocumentReference("xwiki", "Sandbox", "PackagesStore")));
+        assertThrows(IllegalArgumentException.class,
+            () -> fileProcessor.resolvePackageReference("xwiki:Sandbox.PackagesStore@package.zip"));
+
+        exception =
+            assertThrows(IllegalArgumentException.class, () -> fileProcessor.resolvePackageReference(" "));
+        assertEquals("No package attachment was given.", exception.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> fileProcessor.resolvePackageReference(null));
+    }
+
+    @Test
+    void resolveTargetFile() throws IOException
+    {
+        File subFolder = new File(targetDir, "WEB-INF/lib");
+        subFolder.mkdirs();
+        File rootPath = targetDir.toPath().toRealPath().toFile();
+
+        assertEquals(new File(rootPath, "WEB-INF/lib/library-1.0.jar"),
+            fileProcessor.resolveTargetFile("WEB-INF/lib/library-1.0.jar"));
+        assertEquals(new File(rootPath, "resource_file.txt"), fileProcessor.resolveTargetFile("resource_file.txt"));
+    }
+
+    @Test
+    void resolveTargetFileInvalidEntries()
+    {
+        new File(targetDir, "folder").mkdir();
+        List<String> invalidEntries = List.of("", " ", "/etc/passwd", new File(tmpDir, "outside.txt").getAbsolutePath(),
+            "../outside.txt", "folder/../../outside.txt", "folder/../resource_file.txt", "./resource_file.txt",
+            "folder//file.txt", "folder/", "folder", "C:/outside.txt", "folder\\..\\..\\outside.txt",
+            "missing_folder/file.txt");
+        for (String entry : invalidEntries) {
+            IOException exception = assertThrows(IOException.class, () -> fileProcessor.resolveTargetFile(entry),
+                () -> String.format("Entry [%s] should be refused.", entry));
+            assertTrue(exception.getMessage().startsWith(String.format("The archive entry [%s]", entry)));
+        }
+        assertFalse(new File(tmpDir, "outside.txt").exists());
+    }
+
+    @Test
+    void resolveTargetFileSymbolicLinks() throws IOException
+    {
+        File outsideFolder = new File(tmpDir, "outside_folder");
+        outsideFolder.mkdir();
+        File outsideFile = new File(outsideFolder, "outside.txt");
+        outsideFile.createNewFile();
+        Files.createSymbolicLink(new File(targetDir, "linked_folder").toPath(), outsideFolder.toPath());
+        Files.createSymbolicLink(new File(targetDir, "linked_file.txt").toPath(), outsideFile.toPath());
+
+        assertThrows(IOException.class, () -> fileProcessor.resolveTargetFile("linked_folder/file.txt"));
+        assertThrows(IOException.class, () -> fileProcessor.resolveTargetFile("linked_file.txt"));
+    }
+
+    @Test
+    void resolveTargetFileNoInstallFolder()
+    {
+        when(serverInfo.getXWikiInstallFolderPath()).thenReturn(null);
+        IOException exception =
+            assertThrows(IOException.class, () -> fileProcessor.resolveTargetFile("resource_file.txt"));
+        assertEquals("The XWiki installation folder could not be found.", exception.getMessage());
     }
 
     @Test

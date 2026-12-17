@@ -71,13 +71,15 @@ public interface AdminToolsResource extends XWikiRestComponent
     Response flushCache() throws XWikiRestException;
 
     /**
-     * Start a package upload job based on the attachment reference that was sent.
+     * Start a package upload job based on the attachment reference that was sent. The package must be an attachment of
+     * the {@code AdminTools.Code.PackagesStore} page of the wiki the attachment belongs to.
      *
      * @param attachReference the reference of the attachment.
      * @param jobId a unique id for the job.
      * @return HTML status code 202 to hint that the upload job has started; Return status code 102 if the job already
-     *     exists and is in progress; Return status code 401 if the user does not have admin rights; Return status code
-     *     403 if the form token is missing or invalid; Return status code 500 if there is any error.
+     *     exists and is in progress; Return status code 400 if the attachment is not a package of the packages store;
+     *     Return status code 401 if the user does not have the required rights; Return status code 403 if the form
+     *     token is missing or invalid; Return status code 500 if there is any error.
      * @throws XWikiRestException if an error occurred while creating the job, or if the user lacks admin rights.
      * @since 1.1
      */

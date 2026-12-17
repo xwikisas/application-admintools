@@ -467,7 +467,11 @@ require(['jquery', 'xwiki-meta', 'xwiki-job-runner', 'xwiki-l10n!admin-tools-cac
 {{html clean="false"}}
 #set ($isPackageStore = $doc.documentReference.equals($services.model.resolveDocument('AdminTools.Code.PackagesStore')))
 #set ($packageRef = $escapetool.xml($services.model.serialize($attachment.getReference(), 'default')))
-#if ($isPackageStore &amp;&amp; $services.security.authorization.hasAccess('admin', $xcontext.user) &amp;&amp; $attachment.getFilename().contains(".zip"))
+#set ($wikiReference = $doc.documentReference.wikiReference)
+#set ($hasWikiAdmin = $services.security.authorization.hasAccess('admin', $xcontext.userReference, $wikiReference))
+#set ($hasProgramming = $services.security.authorization.hasAccess('programming', $xcontext.userReference,
+        $wikiReference))
+#if ($isPackageStore &amp;&amp; $hasWikiAdmin &amp;&amp; $hasProgramming &amp;&amp; $attachment.getFilename().contains(".zip"))
 &lt;a class="admintools-start-upload action" data-upload-url="$request.getContextPath()/rest/admintools/upload?attach=${packageRef}"
   data-package-name="${escapetool.xml($attachment.getFilename())}" data-package-ref="${packageRef}"
   title="$services.localization.render('adminTools.packages.livetable._actions.upload')" href="#"&gt;

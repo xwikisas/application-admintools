@@ -51,7 +51,9 @@ $xwiki.jsfx.use('js/xwiki/viewers/attachments.js', {'forceSkinAction': true, 'la
 {{velocity}}
 #set ($mainReference = $services.model.createDocumentReference('', ['AdminTools', 'Code'], 'ConfigurationClass'))
 #if ($services.licensing.licensor.hasLicensureForEntity($mainReference))
-  #if ($hasAdmin)
+  #set ($hasProgramming = $services.security.authorization.hasAccess('programming', $xcontext.userReference,
+    $doc.documentReference.wikiReference))
+  #if ($hasAdmin &amp;&amp; $hasProgramming)
     #if ($xwiki.exists($xwiki.getDocument('XWiki.CloudUIX')))
       {{info}}
         $services.rendering.escape(
