@@ -79,7 +79,7 @@
               #set($entityDoc = $xwiki.getDocument($ruleEntry.getReference().getOriginalDocumentReference()))
               Document <a href="$entityDoc.getURL()">$entityDoc.getDisplayTitle()</a>
             #else
-              $ruleEntry.getReference().getOriginalReference()
+              $escapetool.xml($ruleEntry.getReference().getOriginalReference())
             #end
           </td>
           #processRuleEntry($cachedEntry)
@@ -112,7 +112,7 @@
                   $documentURL
                 </li>
               #else
-                <li>$accessEntry.getReference().getOriginalReference()</li>
+                <li>$escapetool.xml($accessEntry.getReference().getOriginalReference())</li>
               #end
             </ul>
           </td>

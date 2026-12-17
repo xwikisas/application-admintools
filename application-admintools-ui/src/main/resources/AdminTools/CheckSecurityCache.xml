@@ -56,8 +56,9 @@ $escapetool.xml($services.localization.render('adminTools.security.securityCache
           'adminTools.security.common.wiki.placeholder'))&lt;/option&gt;
         #set ($selectedWiki = $escapetool.xml($!request.targetWiki))
         #foreach ($db in $xwiki.getXWiki().getVirtualWikisDatabaseNames($context.context))
-          &lt;option value="$db" #if("$db" == "$selectedWiki") selected #end&gt;
-            $services.wiki.getById($db).getPrettyName()
+          #set ($escapedDb = $escapetool.xml($db))
+          &lt;option value="$escapedDb" #if("$escapedDb" == "$selectedWiki") selected #end&gt;
+            $escapetool.xml($services.wiki.getById($db).getPrettyName())
           &lt;/option&gt;
         #end
       &lt;/select&gt;
@@ -71,7 +72,7 @@ $escapetool.xml($services.localization.render('adminTools.security.securityCache
     &lt;/dt&gt;
     &lt;dd&gt;
       &lt;input type="text" name="rightsTargetPage" id="rightsTargetPage" value="
-        #if ($request.rightsTargetPage)$request.rightsTargetPage#end" placeholder="$escapetool.xml(
+        #if ($request.rightsTargetPage)$escapetool.xml($request.rightsTargetPage)#end" placeholder="$escapetool.xml(
         $services.localization.render('adminTools.security.common.page.placeholder'))"/&gt;
     &lt;/dd&gt;
 
@@ -83,7 +84,7 @@ $escapetool.xml($services.localization.render('adminTools.security.securityCache
     &lt;/dt&gt;
     &lt;dd&gt;
       &lt;input type="text" name="rightsTargetUser" id="rightsTargetUser" value=
-        "#if ($request.rightsTargetUser)$request.rightsTargetUser#{else}$xcontext.getUserReference()#end"
+        "#if ($request.rightsTargetUser)$escapetool.xml($request.rightsTargetUser)#{else}$escapetool.xml($xcontext.getUserReference())#end"
         placeholder="$escapetool.xml($services.localization.render('adminTools.security.common.user.placeholder'))"/&gt;
     &lt;/dd&gt;
   &lt;/dl&gt;

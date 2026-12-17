@@ -61,11 +61,14 @@
         &lt;/option&gt;
         #set($selectedWiki = $escapetool.xml($!request.targetWiki))
         #foreach($db in $xwiki.getXWiki().getVirtualWikisDatabaseNames($context.context))
+          #set($escapedDb = $escapetool.xml($db))
           #set($isSelected = "")
-          #if($db == $selectedWiki)
+          #if($escapedDb == $selectedWiki)
             #set($isSelected = "selected")
           #end
-          &lt;option value="$db" $isSelected&gt;$services.wiki.getById($db).getPrettyName()&lt;/option&gt;
+          &lt;option value="$escapedDb" $isSelected&gt;
+            $escapetool.xml($services.wiki.getById($db).getPrettyName())
+          &lt;/option&gt;
         #end
       &lt;/select&gt;
     &lt;/dd&gt;
@@ -131,9 +134,9 @@
   &lt;/thead&gt;
   &lt;tbody&gt;
     &lt;tr&gt;
-      &lt;td&gt;&lt;a href="$xwiki.getURL("${wikiName}:$userReference", 'view')"&gt;
+      &lt;td&gt;&lt;a href="$escapetool.xml($xwiki.getURL("${wikiName}:$userReference", 'view'))"&gt;
         $escapetool.xml($userName)&lt;/a&gt;&lt;/td&gt;
-      &lt;td&gt;&lt;a href="$targetDoc.getURL()"&gt;$documentTitle&lt;/a&gt;&lt;/td&gt;
+      &lt;td&gt;&lt;a href="$escapetool.xml($targetDoc.getURL())"&gt;$escapetool.xml($documentTitle)&lt;/a&gt;&lt;/td&gt;
       &lt;td&gt;$targetDoc.hasAccessLevel('view', $userReference)&lt;/td&gt;
       &lt;td&gt;$targetDoc.hasAccessLevel('edit', $userReference)&lt;/td&gt;
       &lt;td&gt;$targetDoc.hasAccessLevel('comment', $userReference)&lt;/td&gt;
