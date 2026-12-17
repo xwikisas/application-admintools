@@ -35,6 +35,7 @@ import javax.ws.rs.core.Response;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.slf4j.Logger;
 import org.xwiki.component.annotation.Component;
+import org.xwiki.csrf.CSRFToken;
 import org.xwiki.job.Job;
 import org.xwiki.job.JobExecutor;
 import org.xwiki.rest.internal.resources.pages.ModifiablePageResource;
@@ -63,7 +64,9 @@ import com.xwiki.admintools.rest.AdminToolsResource;
 @Singleton
 public class DefaultAdminToolsResource extends ModifiablePageResource implements AdminToolsResource
 {
-    private static final String JMX_CACHE_ERROR = "There were some errors while flushing the JMX cache.";
+    private static final String FORM_TOKEN_HEADER = "XWiki-Form-Token";
+
+    private static final String MISSING_FORM_TOKEN = "Invalid or missing form token.";
 
     @Inject
     private Logger logger;
@@ -82,6 +85,9 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
 
     @Inject
     private CacheDataFlusher cacheDataFlusher;
+
+    @Inject
+    private CSRFToken csrfToken;
 
     @Override
     public Response getFile(String hint)
@@ -136,12 +142,17 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
     public Response flushCache()
     {
         try {
+            checkFormToken();
             this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
             this.contextualAuthorizationManager.checkAccess(Right.PROGRAM);
             XWikiContext xwikiContext = xcontextProvider.get();
             XWiki xwiki = xwikiContext.getWiki();
             xwiki.flushCache(xwikiContext);
             return Response.ok().type(MediaType.TEXT_PLAIN_TYPE).build();
+        } catch (SecurityException e) {
+            this.logger.warn("Security exception while trying to flush instance cache. Root cause: [{}].",
+                e.getMessage());
+            return Response.status(Response.Status.FORBIDDEN).build();
         } catch (AccessDeniedException deniedException) {
             logger.warn("Failed to flush the cache due to restricted rights.");
             throw new WebApplicationException(Response.Status.UNAUTHORIZED);
@@ -155,10 +166,14 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
     public Response flushJMXCache()
     {
         try {
+            checkFormToken();
             this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
             this.contextualAuthorizationManager.checkAccess(Right.PROGRAM);
             boolean success = cacheDataFlusher.clearAllCache();
             return Response.ok(success).type(MediaType.APPLICATION_JSON_TYPE).build();
+        } catch (SecurityException e) {
+            this.logger.warn("Security exception while trying to flush JMX caches. Root cause: [{}].", e.getMessage());
+            return Response.status(Response.Status.FORBIDDEN).build();
         } catch (AccessDeniedException deniedException) {
             logger.warn("Failed to flush JMX caches due to restricted rights.", deniedException);
             throw new WebApplicationException(Response.Status.UNAUTHORIZED);
@@ -172,6 +187,7 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
     public Response flushJMXEntryCache(String entryName)
     {
         try {
+            checkFormToken();
             this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
             this.contextualAuthorizationManager.checkAccess(Right.PROGRAM);
             boolean found = cacheDataFlusher.clearCache(entryName);
@@ -181,6 +197,10 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
                 logger.warn("[{}] JMX cache not found.", entryName);
                 return Response.status(Response.Status.NOT_FOUND).build();
             }
+        } catch (SecurityException e) {
+            this.logger.warn("Security exception while trying to flush JMX cache [{}]. Root cause: [{}].", entryName,
+                e.getMessage());
+            return Response.status(Response.Status.FORBIDDEN).build();
         } catch (AccessDeniedException deniedException) {
             logger.warn("Failed to flush JMX cache due to restricted rights.", deniedException);
             throw new WebApplicationException(Response.Status.UNAUTHORIZED);
@@ -194,6 +214,7 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
     public Response uploadPackageArchive(String attachReference, String startTime)
     {
         try {
+            checkFormToken();
             this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
 
             List<String> jobId = List.of("adminTools", "upload", attachReference, startTime);
@@ -209,12 +230,23 @@ public class DefaultAdminToolsResource extends ModifiablePageResource implements
             } else {
                 return Response.status(102).build();
             }
+        } catch (SecurityException e) {
+            this.logger.warn("Security exception while trying to upload package. Root cause: [{}].", e.getMessage());
+            return Response.status(Response.Status.FORBIDDEN).build();
         } catch (AccessDeniedException deniedException) {
             logger.warn("Failed to begin the package upload due to insufficient rights.");
             throw new WebApplicationException(Response.Status.UNAUTHORIZED);
         } catch (Exception e) {
             logger.warn("Failed to begin package upload job. Root cause: [{}]", ExceptionUtils.getRootCauseMessage(e));
             throw new WebApplicationException(Response.Status.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    private void checkFormToken()
+    {
+        String formToken = this.xcontextProvider.get().getRequest().getHeader(FORM_TOKEN_HEADER);
+        if (!this.csrfToken.isTokenValid(formToken)) {
+            throw new SecurityException(MISSING_FORM_TOKEN);
         }
     }
 }
