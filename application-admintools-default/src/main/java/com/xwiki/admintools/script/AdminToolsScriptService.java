@@ -42,7 +42,6 @@ import org.xwiki.security.authorization.ContextualAuthorizationManager;
 import org.xwiki.security.authorization.Right;
 import org.xwiki.security.authorization.SecurityRule;
 import org.xwiki.stability.Unstable;
-import org.xwiki.wiki.manager.WikiManagerException;
 
 import com.xwiki.admintools.configuration.AdminToolsConfiguration;
 import com.xwiki.admintools.health.cache.CacheInfo;
@@ -69,6 +68,10 @@ import com.xwiki.admintools.security.RightsResult;
 @Unstable
 public class AdminToolsScriptService implements ScriptService
 {
+    private static final String ADMIN_TOOLS_SPACE = "AdminTools";
+
+    private static final String WEB_HOME = "WebHome";
+
     @Inject
     @Named("default")
     protected AdminToolsConfiguration adminToolsConfig;
@@ -109,7 +112,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public List<CacheInfo> getJMXCache(String filter, String order) throws Exception
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return cacheManager.getJMXCaches(filter, order);
     }
 
@@ -124,7 +127,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public Map<String, Object> getDetailedCacheData(String name) throws Exception
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return cacheManager.getCacheDetailedView(name);
     }
 
@@ -145,7 +148,7 @@ public class AdminToolsScriptService implements ScriptService
     public Map<String, Object> getJSONFromNetwork(String target, Map<String, String> parameters, boolean useRef)
         throws Exception
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return networkManager.getJSONFromNetwork(target, parameters, useRef);
     }
 
@@ -161,7 +164,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public Map<String, Object> getNetworkLimits() throws Exception
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return networkManager.getLimits();
     }
 
@@ -172,11 +175,13 @@ public class AdminToolsScriptService implements ScriptService
      * @param docRef the document on which to check the security rules.
      * @return the cached and live security rules in a table format given by the associated template.
      * @throws AuthorizationException if any error occurs while accessing the security entry.
+     * @throws AccessDeniedException if the requesting user lacks admin rights.
      * @since 1.2
      */
     @Unstable
     public String checkSecurityCache(DocumentReference userRef, DocumentReference docRef) throws AuthorizationException
     {
+        checkAdminAccess();
         return checkSecurityCache.displaySecurityCheck(userRef, docRef);
     }
 
@@ -185,11 +190,13 @@ public class AdminToolsScriptService implements ScriptService
      *
      * @param rule the rule from which to extract the data.
      * @return a {@link Map} with the 'Users' and 'Groups' as keys and the extracted info from the rule as values.
+     * @throws AccessDeniedException if the requesting user lacks admin rights.
      * @since 1.2
      */
     @Unstable
-    public Map<String, String> extractRuleUsersGroups(SecurityRule rule)
+    public Map<String, String> extractRuleUsersGroups(SecurityRule rule) throws AccessDeniedException
     {
+        checkAdminAccess();
         return checkSecurityCache.extractRuleUsersGroups(rule);
     }
 
@@ -201,12 +208,14 @@ public class AdminToolsScriptService implements ScriptService
      * @param order the sorting order (asc or desc).
      * @param entityType the type of entity for which rights are retrieved.
      * @return a filtered and sorted {@link List} of {@link RightsResult}.
+     * @throws AccessDeniedException if the requesting user lacks admin rights.
      * @since 1.2
      */
     @Unstable
     public List<RightsResult> getEntityRights(Map<String, String> filters, String sortColumn, String order,
-        String entityType)
+        String entityType) throws AccessDeniedException
     {
+        checkAdminAccess();
         return entityRightsProvider.getEntityRights(filters, sortColumn, order, entityType);
     }
 
@@ -220,7 +229,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public String getConfigurationData() throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return this.adminToolsManager.generateData();
     }
 
@@ -238,7 +247,7 @@ public class AdminToolsScriptService implements ScriptService
     public List<WikiSizeResult> getWikisSize(Map<String, String> filters, String sortColumn, String order)
         throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return this.adminToolsManager.getWikiSizeResults(filters, sortColumn, order);
     }
 
@@ -252,7 +261,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public String getConfigurationData(String hint) throws AccessDeniedException, ComponentLookupException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return this.adminToolsManager.generateData(hint);
     }
 
@@ -265,7 +274,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public List<String> getSupportedDatabases() throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return this.adminToolsManager.getSupportedDBs();
     }
 
@@ -278,7 +287,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public List<String> getSupportedServers() throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return this.adminToolsManager.getSupportedServers();
     }
 
@@ -291,7 +300,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public String getFilesSection() throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return this.adminToolsManager.getFilesSection();
     }
 
@@ -304,7 +313,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public String getInstanceSizeSection() throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return adminToolsManager.getInstanceSizeTemplate();
     }
 
@@ -321,7 +330,7 @@ public class AdminToolsScriptService implements ScriptService
     public SolrDocumentList getPagesOverGivenNumberOfComments(long maxComments, Map<String, String> filters,
         String order) throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return adminToolsManager.getPagesOverGivenNumberOfComments(maxComments, filters, order);
     }
 
@@ -336,7 +345,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public SolrDocumentList getEmptyDocuments(Map<String, String> filters, String order) throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return adminToolsManager.getEmptyDocuments(filters, order);
     }
 
@@ -349,7 +358,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public int getMinimumSpamSize() throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return this.adminToolsConfig.getSpamSize();
     }
 
@@ -363,7 +372,7 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public Job runHealthChecks() throws Exception
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         List<String> requestId = this.getHealthCheckJobId();
         Job job = this.jobExecutor.getJob(requestId);
         if (job == null) {
@@ -383,9 +392,8 @@ public class AdminToolsScriptService implements ScriptService
     @Unstable
     public List<String> getHealthCheckJobId() throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
-        String currentWiki = modelContext.getCurrentEntityReference().extractReference(EntityType.WIKI).getName();
-        return List.of("adminTools", "healthCheck", currentWiki);
+        checkAdminAccess();
+        return List.of("adminTools", "healthCheck", getCurrentWiki());
     }
 
     /**
@@ -413,9 +421,23 @@ public class AdminToolsScriptService implements ScriptService
      */
     @Unstable
     public List<WikiRecycleBins> getWikisRecycleBinSize(Map<String, String> filters, String sortColumn, String order)
-        throws AccessDeniedException, WikiManagerException
+        throws AccessDeniedException
     {
-        this.contextualAuthorizationManager.checkAccess(Right.ADMIN);
+        checkAdminAccess();
         return adminToolsManager.getWikisRecycleBinsSize(filters, sortColumn, order);
+    }
+
+    /**
+     * Check that the current user has admin right on the Admin Tools space of the current wiki.
+     */
+    private void checkAdminAccess() throws AccessDeniedException
+    {
+        this.contextualAuthorizationManager.checkAccess(Right.ADMIN,
+            new DocumentReference(getCurrentWiki(), ADMIN_TOOLS_SPACE, WEB_HOME));
+    }
+
+    private String getCurrentWiki()
+    {
+        return this.modelContext.getCurrentEntityReference().extractReference(EntityType.WIKI).getName();
     }
 }
