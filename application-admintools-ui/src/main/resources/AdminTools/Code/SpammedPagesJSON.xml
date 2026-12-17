@@ -75,7 +75,7 @@
       #set ($docName = "&lt;a href='$docURL'&gt;$escapetool.xml($currentEntry.get('title_'))&lt;/a&gt;")
       #set ($wikiDescriptor = $services.wiki.getById($currentEntry.get('wiki')))
       #set ($discard = $results.rows.add({
-        'wikiName' : $wikiDescriptor.getPrettyName(),
+        'wikiName' : $escapetool.xml($wikiDescriptor.getPrettyName()),
         'docName' : $docName,
         'commentsCount' : $currentEntry.get('AdminTools.NumberOfComments_sortInt')
       }))

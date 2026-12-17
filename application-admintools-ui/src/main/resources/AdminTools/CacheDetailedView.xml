@@ -44,20 +44,21 @@
   #set ($details = $services.admintools.getDetailedCacheData($cacheName).entrySet())
   #if ($details)
     {{html clean='false'}}
-      &lt;h2&gt;$cacheName&lt;/h2&gt;
+      &lt;h2&gt;$escapetool.xml($cacheName)&lt;/h2&gt;
       &lt;h3&gt;$escapetool.xml($services.localization.render('adminTools.cache.jmx.details.header'))&lt;/h3&gt;
       &lt;ul&gt;
       #foreach($attr in $details)
-        &lt;li&gt;$attr.getKey() : $attr.getValue()&lt;/li&gt;
+        &lt;li&gt;$escapetool.xml($attr.getKey()) : $escapetool.xml($attr.getValue())&lt;/li&gt;
       #end
       &lt;/ul&gt;
       &lt;hr&gt;
       &lt;div&gt;
         #set ($tableUrl = $xwiki.getURL('AdminTools.JMXManagedCache'))
-        #set ($flushRef = "${request.getContextPath()}/rest/admintools/flushCache/jmx/${cacheName}")
-        &lt;a class='btn btn-default' href="${tableUrl}"&gt;
+        #set ($flushRef = "${request.getContextPath()}/rest/admintools/flushCache/jmx/$escapetool.url($cacheName)")
+        &lt;a class='btn btn-default' href="$escapetool.xml($tableUrl)"&gt;
           $escapetool.xml($services.localization.render('adminTools.cache.jmx.button.return'))&lt;/a&gt;
-        &lt;a class='btn btn-danger cache-flush-action' href="${flushRef}" data-cacheName="${cacheName}"&gt;
+        &lt;a class='btn btn-danger cache-flush-action' href="$escapetool.xml($flushRef)"
+          data-cacheName="$escapetool.xml($cacheName)"&gt;
           $escapetool.xml($services.localization.render('adminTools.cache.jmx.button.flush.cache'))&lt;/a&gt;
       &lt;/div&gt;
       #showDeleteEventsModal()

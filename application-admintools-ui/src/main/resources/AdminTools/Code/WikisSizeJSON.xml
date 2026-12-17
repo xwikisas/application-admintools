@@ -76,7 +76,7 @@
   })
   #foreach ($currentEntry in $resultList)
     #set ($discard = $results.rows.add({
-      'wikiName' : $currentEntry.getWikiName(),
+      'wikiName' : $escapetool.xml($currentEntry.getWikiName()),
       'userCount' :  $currentEntry.getUserCount(),
       'documentsCount' : $currentEntry.getDocumentsCount(),
       'attachmentsCount' : $currentEntry.getAttachmentsCount(),

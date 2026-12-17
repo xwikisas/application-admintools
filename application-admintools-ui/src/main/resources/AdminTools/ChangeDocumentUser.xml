@@ -143,7 +143,7 @@
         #set ($prefixUser = "${mainWikiId}:")
       #end
       #if ($documentsToUpdate.size() &gt; 0)
-        &lt;li&gt;$services.wiki.getById($wikiId).getPrettyName()&lt;/li&gt;
+        &lt;li&gt;$escapetool.xml($services.wiki.getById($wikiId).getPrettyName())&lt;/li&gt;
       #end
       #foreach ($documentToUpdate in $documentsToUpdate)
         &lt;ul&gt;
@@ -205,11 +205,12 @@
         &lt;/option&gt;
         #set ($selectedWiki = $escapetool.xml($!request.targetWiki))
         #foreach ($db in $services.wiki.getAllIds())
+          #set ($escapedDb = $escapetool.xml($db))
           #set ($isSelected = '')
-          #if ($db == $selectedWiki)
+          #if ($escapedDb == $selectedWiki)
             #set ($isSelected = 'selected')
           #end
-          &lt;option value="$db" $isSelected&gt;$services.wiki.getById($db).getPrettyName()&lt;/option&gt;
+          &lt;option value="$escapedDb" $isSelected&gt;$escapetool.xml($services.wiki.getById($db).getPrettyName())&lt;/option&gt;
         #end
       &lt;/select&gt;
     &lt;/div&gt;
