@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.Mock;
+import org.xwiki.csrf.CSRFToken;
 import org.xwiki.job.Job;
 import org.xwiki.job.JobException;
 import org.xwiki.job.JobExecutor;
@@ -68,6 +69,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -104,6 +106,9 @@ class DefaultAdminToolsResourceTest
 
     @MockComponent
     private CacheDataFlusher cacheDataFlusher;
+
+    @MockComponent
+    private CSRFToken csrfToken;
 
     @Mock
     private DocumentReference user;
@@ -142,6 +147,8 @@ class DefaultAdminToolsResourceTest
         when(xWikiContext.getWikiReference()).thenReturn(wikiReference);
         when(xWikiContext.getRequest()).thenReturn(xWikiRequest);
         when(xWikiRequest.getParameterMap()).thenReturn(params);
+        when(xWikiRequest.getHeader("XWiki-Form-Token")).thenReturn("formToken");
+        when(csrfToken.isTokenValid("formToken")).thenReturn(true);
     }
 
     @Test
@@ -267,6 +274,50 @@ class DefaultAdminToolsResourceTest
         });
         assertEquals(401, exception.getResponse().getStatus());
         assertEquals("Failed to begin the package upload due to insufficient rights.", logCapture.getMessage(0));
+    }
+
+    @Test
+    void uploadPackageArchiveInvalidFormToken() throws Exception
+    {
+        when(csrfToken.isTokenValid("formToken")).thenReturn(false);
+        assertEquals(403, defaultAdminToolsResource.uploadPackageArchive("attachReference", "startTime").getStatus());
+        assertEquals("Security exception while trying to upload package. Root cause: [Invalid or missing form token.].",
+            logCapture.getMessage(0));
+        verify(jobExecutor, never()).execute(any(), any());
+        verify(contextualAuthorizationManager, never()).checkAccess(any());
+    }
+
+    @Test
+    void uploadPackageArchiveMissingFormToken() throws Exception
+    {
+        when(xWikiRequest.getHeader("XWiki-Form-Token")).thenReturn(null);
+        assertEquals(403, defaultAdminToolsResource.uploadPackageArchive("attachReference", "startTime").getStatus());
+        assertEquals("Security exception while trying to upload package. Root cause: [Invalid or missing form token.].",
+            logCapture.getMessage(0));
+        verify(jobExecutor, never()).execute(any(), any());
+    }
+
+    @Test
+    void flushEndpointsInvalidFormToken() throws Exception
+    {
+        when(csrfToken.isTokenValid("formToken")).thenReturn(false);
+        when(xWikiContext.getWiki()).thenReturn(xwiki);
+
+        assertEquals(403, defaultAdminToolsResource.flushCache().getStatus());
+        assertEquals(403, defaultAdminToolsResource.flushJMXCache().getStatus());
+        assertEquals(403, defaultAdminToolsResource.flushJMXEntryCache("cacheName").getStatus());
+        assertEquals(
+            "Security exception while trying to flush instance cache. Root cause: [Invalid or missing form token.].",
+            logCapture.getMessage(0));
+        assertEquals(
+            "Security exception while trying to flush JMX caches. Root cause: [Invalid or missing form token.].",
+            logCapture.getMessage(1));
+        assertEquals("Security exception while trying to flush JMX cache [cacheName]. Root cause: "
+            + "[Invalid or missing form token.].", logCapture.getMessage(2));
+        verify(xwiki, never()).flushCache(any());
+        verify(cacheDataFlusher, never()).clearAllCache();
+        verify(cacheDataFlusher, never()).clearCache(any());
+        verify(contextualAuthorizationManager, never()).checkAccess(any());
     }
 
     @Test
