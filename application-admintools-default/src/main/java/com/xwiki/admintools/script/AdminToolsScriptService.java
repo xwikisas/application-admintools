@@ -20,6 +20,7 @@
 package com.xwiki.admintools.script;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -51,6 +52,8 @@ import com.xwiki.admintools.internal.health.job.HealthCheckJob;
 import com.xwiki.admintools.internal.network.NetworkManager;
 import com.xwiki.admintools.internal.security.CheckSecurityCache;
 import com.xwiki.admintools.internal.security.EntityRightsProvider;
+import com.xwiki.admintools.internal.security.UserReplacementRightsAnalyzer;
+import com.xwiki.admintools.internal.security.UserReplacementRightsChange;
 import com.xwiki.admintools.internal.usage.wikiResult.WikiRecycleBins;
 import com.xwiki.admintools.internal.usage.wikiResult.WikiSizeResult;
 import com.xwiki.admintools.jobs.HealthCheckJobRequest;
@@ -99,6 +102,9 @@ public class AdminToolsScriptService implements ScriptService
 
     @Inject
     private CacheManager cacheManager;
+
+    @Inject
+    private UserReplacementRightsAnalyzer userReplacementRightsAnalyzer;
 
     /**
      * Get a sorted and filtered {@code List} with the JMX managed caches.
@@ -217,6 +223,27 @@ public class AdminToolsScriptService implements ScriptService
     {
         checkAdminAccess();
         return entityRightsProvider.getEntityRights(filters, sortColumn, order, entityType);
+    }
+
+    /**
+     * Compute the rights that the content of a document gains or loses when the given author fields are set to a new
+     * user.
+     *
+     * @param documentReference the document whose users are replaced
+     * @param fields the fields that are set to the new user: {@code author}, {@code contentAuthor} or
+     *     {@code creator}
+     * @param newUser the user that replaces the current value of the fields
+     * @return the rights that parts of the document gain or lose, or {@code null} if the document could not be analyzed
+     * @throws AccessDeniedException if the current user does not have admin right on the Admin Tools space, or if
+     *     the author of the calling script does not have programming right
+     * @since 1.4.4
+     */
+    @Unstable
+    public List<UserReplacementRightsChange> getUserReplacementRightsChanges(DocumentReference documentReference,
+        Collection<String> fields, DocumentReference newUser) throws AccessDeniedException
+    {
+        checkAdminAccess();
+        return this.userReplacementRightsAnalyzer.getRightsChanges(documentReference, fields, newUser);
     }
 
     /**

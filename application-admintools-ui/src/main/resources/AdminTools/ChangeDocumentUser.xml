@@ -78,18 +78,79 @@
     $oldUserEndTag).replace('__URLEND2__', $newUserEndTag))
   &lt;p&gt;$summary&lt;/p&gt;
 #end
+## Lists the given rights after the given sentence, as the editor does.
+#macro (displayRightsSentence $rightNames $translationKey)
+  #if (!$rightNames.isEmpty())
+    &lt;p&gt;$escapetool.xml($services.localization.render($translationKey))&lt;/p&gt;
+    &lt;ul&gt;
+    #foreach ($rightName in $rightNames)
+      &lt;li&gt;$escapetool.xml($rightName)&lt;/li&gt;
+    #end
+    &lt;/ul&gt;
+  #end
+#end
+## Lists the rights that parts of a document gain or lose with the new user, as the editor does before an edit.
+#macro (displayRightsChanges $documentReference $replacedFields $replacementUser)
+  #set ($rightsChanges = $services.admintools.getUserReplacementRightsChanges($documentReference, $replacedFields,
+    $replacementUser))
+  #if ($objecttool.isNull($rightsChanges))
+    #set ($hasRightsChanges = true)
+    #set ($hasAnalysisFailures = true)
+    &lt;ul&gt;&lt;li class="text-warning"&gt;$escapetool.xml($services.localization.render(
+      'adminTools.security.changeDocumentUser.rightsChanges.failed'))&lt;/li&gt;&lt;/ul&gt;
+  #elseif ($rightsChanges.size() &gt; 0)
+    #set ($hasRightsChanges = true)
+    &lt;ul&gt;
+    #foreach ($change in $rightsChanges)
+      #if ($change.isGranted())
+        #set ($changeKey = 'adminTools.security.changeDocumentUser.rightsChanges.granted')
+        #set ($rightsSummary = $addedRights)
+      #else
+        #set ($changeKey = 'adminTools.security.changeDocumentUser.rightsChanges.removed')
+        #set ($rightsSummary = $removedRights)
+      #end
+      #if ($change.isManualReviewNeeded())
+        #set ($changeKey = "${changeKey}.maybe")
+      #end
+      #set ($discard = $rightsSummary.add($change.getRight().getName()))
+      ## The summary is a parameter of a plain-text message, and may contain text written by other users.
+      #set ($changeSummary = $services.rendering.render($change.getSummaryMessage(), 'plain/1.0'))
+      #set ($changeEntity = $services.model.serialize($change.getEntityReference(), 'default'))
+      &lt;li class="text-danger"&gt;
+        $escapetool.xml($services.localization.render($changeKey,
+          [$change.getRight().getName(), $changeSummary, $changeEntity]))
+        #if ($change.getCount() &gt; 1)
+          $escapetool.xml($services.localization.render(
+            'adminTools.security.changeDocumentUser.rightsChanges.occurrences', [$change.getCount()]))
+        #end
+      &lt;/li&gt;
+    #end
+    &lt;/ul&gt;
+  #end
+#end
+#set ($allowedFields = ['author', 'contentAuthor', 'creator'])
+#set ($fields = [])
+#foreach ($field in $request.getParameterValues('field'))
+  #if ($allowedFields.contains($field) &amp;&amp; !$fields.contains($field))
+    #set ($discard = $fields.add($field))
+  #end
+#end
 {{/velocity}}
 
 {{velocity}}
 #set ($oldUser = "$!request.oldUser")
 #set ($newUser = "$!request.newUser")
-#set ($fields = $request.getParameterValues('field'))
-#set ($fields = $fields.subList(0, $fields.size()))
 #set ($mainWikiId = $services.wiki.getMainWikiId())
 #set ($currentWikiId = $services.wiki.getCurrentWikiId())
 #set ($hasSubWikis = ($currentWikiId == $mainWikiId) &amp;&amp; $services.wiki.getAllIds().size() &gt; 1)
 {{html}}
-#if ($oldUser != '' &amp;&amp; $newUser != '' &amp;&amp; "$!fields" != '')
+## The programming right of the current user: without a user, hasAccess checks this page's author instead.
+#if (!$services.security.authorization.hasAccess('programming', $xcontext.userReference,
+  $services.model.createWikiReference($mainWikiId)))
+  &lt;div class="box errormessage"&gt;
+    $escapetool.xml($services.localization.render('adminTools.security.changeDocumentUser.requirements'))
+  &lt;/div&gt;
+#elseif ($oldUser != '' &amp;&amp; $newUser != '' &amp;&amp; !$fields.isEmpty())
   #set ($requestWikiId = $request.targetWiki)
   #if ($xwiki.exists($newUser))
     #set ($newUserReference = $services.model.resolveDocument($newUser))
@@ -97,19 +158,26 @@
     #set ($newUserReference = $services.model.resolveDocument("${requestWikiId}:$newUser"))
   #end
   #set ($oldUserRef = $services.model.resolveDocument("${requestWikiId}:$oldUser"))
-  #if ($request.confirm == 'true')
+  #if ($request.confirm == 'true' &amp;&amp; ($request.method != 'POST'
+      || !$services.csrf.isTokenValid($request.form_token)))
+    &lt;div class="box errormessage"&gt;
+      $escapetool.xml($services.localization.render('adminTools.security.changeDocumentUser.error.invalidRequest'))
+    &lt;/div&gt;
+    &lt;a class='button' href="$escapetool.xml($doc.getURL())"&gt;$escapetool.xml($services.localization.render(
+      'adminTools.security.changeDocumentUser.button.back'))&lt;/a&gt;
+  #elseif ($request.confirm == 'true')
     #set ($requestFactory = $services.refactoring.getRequestFactory())
-    #set ($request = $requestFactory.createReplaceUserRequest($oldUserRef, $newUserReference))
+    #set ($replaceUserRequest = $requestFactory.createReplaceUserRequest($oldUserRef, $newUserReference))
     #if ($fields.contains('author'))
-      #set($discard = $request.setReplaceDocumentAuthor(true))
+      #set($discard = $replaceUserRequest.setReplaceDocumentAuthor(true))
     #end
     #if ($fields.contains('contentAuthor'))
-      #set($discard = $request.setReplaceDocumentContentAuthor(true))
+      #set($discard = $replaceUserRequest.setReplaceDocumentContentAuthor(true))
     #end
     #if ($fields.contains('creator'))
-      #set($discard = $request.setReplaceDocumentCreator(true))
+      #set($discard = $replaceUserRequest.setReplaceDocumentCreator(true))
     #end
-    #set ($job = $services.refactoring.replaceUser($request))
+    #set ($job = $services.refactoring.replaceUser($replaceUserRequest))
     #template('job_macros.vm')
     #displaySummary($oldUserRef $newUserReference)
     #displayJobStatus($job.getStatus())
@@ -119,6 +187,10 @@
     #set ($documentsPerWikiToUpdate = {})
     #set ($documentsToUpdate = [])
     #set ($docCount = 0)
+    #set ($hasRightsChanges = false)
+    #set ($hasAnalysisFailures = false)
+    #set ($addedRights = $collectiontool.orderedSet)
+    #set ($removedRights = $collectiontool.orderedSet)
     #if ($hasSubWikis &amp;&amp; $requestWikiId == '')
       #foreach ($wikiId in $services.wiki.getAllIds())
         #if ($wikiId == $mainWikiId)
@@ -155,14 +227,31 @@
             $escapetool.xml($services.localization.render('adminTools.security.changeDocumentUser.preview.summary.entry',
               [$targetDoc.getURL(), $docRef, $matchedFields])).replace('__URLSTART__', $startTag).replace('__URLEND__',
               $entryEndTag)
+            #displayRightsChanges($targetDoc.getDocumentReference() $matchedFields $newUserReference)
           &lt;/li&gt;
         &lt;/ul&gt;
       #end
       &lt;/ul&gt;
     #end
-    &lt;form class='xform'&gt;
+    &lt;form class='xform' method='post' action="$escapetool.xml($doc.getURL())"&gt;
+      #if ($hasRightsChanges)
+        &lt;div class="box warningmessage"&gt;
+          #displayRightsSentence($addedRights 'adminTools.security.changeDocumentUser.rightsChanges.addedRights')
+          #displayRightsSentence($removedRights 'adminTools.security.changeDocumentUser.rightsChanges.removedRights')
+          #if ($hasAnalysisFailures)
+            &lt;p&gt;$escapetool.xml($services.localization.render(
+              'adminTools.security.changeDocumentUser.rightsChanges.failedSummary'))&lt;/p&gt;
+          #end
+        &lt;/div&gt;
+        &lt;p&gt;
+          &lt;input type='checkbox' id='confirmRightsChanges' name='confirmRightsChanges' value='true' required /&gt;
+          &lt;label for='confirmRightsChanges'&gt;$escapetool.xml($services.localization.render(
+            'adminTools.security.changeDocumentUser.rightsChanges.confirm'))&lt;/label&gt;
+        &lt;/p&gt;
+      #end
       &lt;dl&gt;
         &lt;dt&gt;
+          &lt;input type='hidden' name='form_token' value="$!escapetool.xml($services.csrf.getToken())" /&gt;
           &lt;input type='hidden' name='targetWiki' value="$escapetool.xml($requestWikiId)" /&gt;
           &lt;input type='hidden' name='oldUser' value="$escapetool.xml($oldUser)" /&gt;
           &lt;input type='hidden' name='newUser' value="$escapetool.xml($newUser)" /&gt;
@@ -357,6 +446,16 @@
     <property>
       <code>require(['jquery', 'custom-sharedPickers'], function($, sharedPickers) {
   $(document).ready(function () {
+    // When the preview lists rights changes, confirming requires acknowledging them.
+    const confirmRightsChanges = $('#confirmRightsChanges');
+    if (confirmRightsChanges.length) {
+      const confirmButton = confirmRightsChanges.closest('form').find('input[type="submit"]');
+      const updateConfirmButton = function () {
+        confirmButton.prop('disabled', !confirmRightsChanges.prop('checked'));
+      };
+      confirmRightsChanges.on('change', updateConfirmButton);
+      updateConfirmButton();
+    }
     const selectElement = $('select[name="targetWiki"]');
     if (selectElement.length) {
       const parentElement = selectElement.closest(".xform")[0];
