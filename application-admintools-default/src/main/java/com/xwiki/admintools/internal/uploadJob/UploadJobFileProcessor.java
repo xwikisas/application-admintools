@@ -44,6 +44,8 @@ import org.xwiki.component.annotation.Component;
 import org.xwiki.environment.Environment;
 import org.xwiki.model.reference.AttachmentReference;
 import org.xwiki.model.reference.AttachmentReferenceResolver;
+import org.xwiki.model.reference.DocumentReference;
+import org.xwiki.model.reference.LocalDocumentReference;
 import org.xwiki.stability.Unstable;
 
 import com.xpn.xwiki.XWikiContext;
@@ -69,6 +71,12 @@ public class UploadJobFileProcessor
 {
     private static final String SEPARATOR_KEY = "_";
 
+    private static final String ENTRY_SEPARATOR = "/";
+
+    private static final List<String> PACKAGES_STORE_SPACES = List.of("AdminTools", "Code");
+
+    private static final String PACKAGES_STORE_NAME = "PackagesStore";
+
     @Inject
     private Provider<XWikiContext> xcontextProvider;
 
@@ -92,18 +100,19 @@ public class UploadJobFileProcessor
      * @param filePath the path for the file within the folder.
      * @param status the job status where to log the backup result.
      * @return the {@link UploadPackageJobResource} containing the processed target file, file name and backup file.
+     * @throws IOException if the path is not a valid path inside the XWiki installation folder, see
+     *     {@link #resolveTargetFile(String)}
      */
-    public UploadPackageJobResource maybeBackupFile(String filePath, PackageUploadJobStatus status)
+    public UploadPackageJobResource maybeBackupFile(String filePath, PackageUploadJobStatus status) throws IOException
     {
-        Path targetFolderPath = Paths.get(currentServer.getCurrentServer().getXWikiInstallFolderPath());
-        File targetFile = targetFolderPath.resolve(filePath).toFile();
+        File targetFile = resolveTargetFile(filePath);
         UploadPackageJobResource uploadPackageJobResource = new UploadPackageJobResource();
         String fileName = targetFile.getName();
         uploadPackageJobResource.setNewFilename(fileName);
         if (targetFile.exists()) {
             createBackupFile(targetFile, uploadPackageJobResource, status);
         } else {
-            int extensionIndex = filePath.lastIndexOf(".");
+            int extensionIndex = filePath.lastIndexOf('.');
             String extension = extensionIndex != -1 ? filePath.substring(extensionIndex) : "";
 
             if (extension.equals(".jar")) {
@@ -137,9 +146,69 @@ public class UploadJobFileProcessor
     public InputStream getArchiveInputStream(String fileRef) throws XWikiException
     {
         XWikiContext xcontext = this.xcontextProvider.get();
-        AttachmentReference attachmentReference = attachmentReferenceResolver.resolve(fileRef);
+        AttachmentReference attachmentReference = resolvePackageReference(fileRef);
         XWikiDocument parentDoc = xcontext.getWiki().getDocument(attachmentReference.getDocumentReference(), xcontext);
-        return parentDoc.getAttachment(attachmentReference.getName()).getContentInputStream(xcontext);
+        XWikiAttachment attachment = parentDoc.getAttachment(attachmentReference.getName());
+        if (attachment == null) {
+            throw new IllegalArgumentException("The package attachment does not exist.");
+        }
+        return attachment.getContentInputStream(xcontext);
+    }
+
+    /**
+     * Resolve the reference of a package archive. Packages can only be taken from the attachments of the
+     * {@code AdminTools.Code.PackagesStore} page of the current wiki.
+     *
+     * @param fileRef the reference of the attachment
+     * @return the resolved attachment reference
+     * @throws IllegalArgumentException if the reference is empty or does not point to an attachment of the packages
+     *     store page
+     * @since 1.4.4
+     */
+    public AttachmentReference resolvePackageReference(String fileRef)
+    {
+        if (fileRef == null || fileRef.isBlank()) {
+            throw new IllegalArgumentException("No package attachment was given.");
+        }
+        AttachmentReference attachmentReference = this.attachmentReferenceResolver.resolve(fileRef);
+        DocumentReference packagesStoreReference =
+            new DocumentReference(new LocalDocumentReference(PACKAGES_STORE_SPACES, PACKAGES_STORE_NAME),
+                attachmentReference.getDocumentReference().getWikiReference());
+        if (!packagesStoreReference.equals(attachmentReference.getDocumentReference())) {
+            throw new IllegalArgumentException(
+                String.format("The package must be an attachment of [%s].", packagesStoreReference));
+        }
+        return attachmentReference;
+    }
+
+    /**
+     * Resolve the name of an archive entry to a file inside the XWiki installation folder. The name must be a relative
+     * path, with {@code /} separators, made of plain file and folder names: absolute paths, drive letters, backslashes,
+     * and empty, {@code .} or {@code ..} segments are refused. The parent folder of the file must already exist inside
+     * the installation folder, also once symbolic links are followed, and the file itself cannot be a symbolic link or
+     * a folder.
+     *
+     * @param entryName the name of the archive entry
+     * @return the file inside the XWiki installation folder
+     * @throws IOException if the installation folder cannot be found, or if the entry name is not a valid path
+     *     inside it
+     * @since 1.4.4
+     */
+    public File resolveTargetFile(String entryName) throws IOException
+    {
+        if (!isPlainRelativePath(entryName)) {
+            throw invalidEntry(entryName);
+        }
+        String installFolder = this.currentServer.getCurrentServer().getXWikiInstallFolderPath();
+        if (installFolder == null) {
+            throw new IOException("The XWiki installation folder could not be found.");
+        }
+        Path rootPath = Paths.get(installFolder).toRealPath();
+        Path targetPath = rootPath.resolve(entryName).normalize();
+        if (!isFileLocationInside(rootPath, targetPath)) {
+            throw invalidEntry(entryName);
+        }
+        return targetPath.toFile();
     }
 
     /**
@@ -187,6 +256,50 @@ public class UploadJobFileProcessor
     {
         Path backupFilePath = getBackupFolderPath(folderId);
         Files.createDirectories(backupFilePath);
+    }
+
+    /**
+     * Check that an archive entry name is a relative path using only {@code /} as separator.
+     *
+     * @param entryName the name of the archive entry
+     * @return {@code true} if the name is a plain relative path
+     */
+    private boolean isPlainRelativePath(String entryName)
+    {
+        // Filters absolute paths (Linux) and UNC paths (Windows).
+        if (entryName == null || entryName.isBlank() || entryName.startsWith(ENTRY_SEPARATOR)) {
+            return false;
+        }
+        // Filters Windows separators, drive letters and alternate data streams.
+        if (entryName.indexOf('\\') >= 0 || entryName.indexOf(':') >= 0) {
+            return false;
+        }
+        // Filters empty, "." and ".." segments, e.g. "a//b", "folder/" or "../file".
+        for (String segment : entryName.split(ENTRY_SEPARATOR, -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isFileLocationInside(Path rootPath, Path targetPath) throws IOException
+    {
+        Path parentPath = targetPath.getParent();
+        if (parentPath == null || !targetPath.startsWith(rootPath) || !Files.isDirectory(parentPath)) {
+            return false;
+        }
+        // The parent folder must stay inside the root folder once symbolic links are followed, and the target must be
+        // a file that is not a symbolic link.
+        return parentPath.toRealPath().startsWith(rootPath) && !Files.isSymbolicLink(targetPath) && !Files.isDirectory(
+            targetPath);
+    }
+
+    private IOException invalidEntry(String entryName)
+    {
+        return new IOException(String.format(
+            "The archive entry [%s] is not a valid path to a file in an existing folder of the XWiki installation.",
+            entryName));
     }
 
     private Path getBackupFolderPath(List<String> jobId)
